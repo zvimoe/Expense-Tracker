@@ -121,6 +121,38 @@ function isoToUs(iso) {
 /** Same choice as electron/moneytor.js: purchase date first. */
 const primaryDate = (t) => t.transactionDate || t.date || t.bookingDate || t.valueDate || '';
 
+/**
+ * Drop pending card charges whose final copy has arrived. Moneytor sends a
+ * card purchase first without a valueDate, then again under a new id once it
+ * is final, and the store keeps both. Each final row replaces one pending row
+ * at most, so real repeat purchases stay. The shop name is compared by its
+ * start because the pending copy can be cut short.
+ */
+export function dropSettledPending(rows) {
+  const name = (r) => String(r.description ?? '').replace(/\s+/g, ' ').trim();
+  const keyOf = (r) => [r.accountId, primaryDate(r), Number(r.amount), r.currency].join('|');
+
+  const settled = new Map();
+  for (const r of rows) {
+    if (r.type !== 'CARD' || !r.valueDate) continue;
+    if (!settled.has(keyOf(r))) settled.set(keyOf(r), []);
+    settled.get(keyOf(r)).push(r);
+  }
+
+  return rows.filter((r) => {
+    if (r.type !== 'CARD' || r.valueDate) return true;
+    const pending = name(r);
+    if (!pending) return true;
+    const matches = settled.get(keyOf(r)) ?? [];
+    // An exact name first, so a shortened one cannot take another row's match
+    let i = matches.findIndex((m) => name(m) === pending);
+    if (i < 0) i = matches.findIndex((m) => name(m).startsWith(pending));
+    if (i < 0) return true;
+    matches.splice(i, 1);
+    return false;
+  });
+}
+
 export class MoneytorParser {
   parse(content, source) {
     let store;
@@ -130,7 +162,7 @@ export class MoneytorParser {
       return Promise.reject(new Error(`Moneytor data is not valid JSON: ${err.message}`));
     }
 
-    const rows = Array.isArray(store?.transactions) ? store.transactions : [];
+    const rows = dropSettledPending(Array.isArray(store?.transactions) ? store.transactions : []);
 
     const transactions = rows.map((r) => {
       const date     = isoToUs(primaryDate(r));
