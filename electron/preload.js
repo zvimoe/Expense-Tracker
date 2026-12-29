@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** Persists transaction-only overrides for a year to disk. */
   saveTransactionOverrides: (year, transactionOverrides) => ipcRenderer.invoke('data:saveTransactionOverrides', { year, transactionOverrides }),
 
+  // ── Cash entries typed by hand ──────────────────────────────────────────
+  /** entry: { kind: 'donation'|'income', name, amount, currency, date }; returns { id, year }. */
+  addCash:    (entry)    => ipcRenderer.invoke('cash:add', entry),
+  removeCash: (year, id) => ipcRenderer.invoke('cash:remove', { year, id }),
+
   // ── Charity tab (one list each, for every Jewish year) ──────────────────
   /** The yearly pledges, one entry per Jewish year. */
   loadPledges: ()        => ipcRenderer.invoke('charity:loadPledges'),

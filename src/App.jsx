@@ -10,7 +10,8 @@ import SyncButton from './components/SyncButton.jsx';
 import YearFilesEditor from './components/YearFilesEditor.jsx';
 import TransactionOverrideEditor from './components/TransactionOverrideEditor.jsx';
 import { parseYearFiles } from './utils/loadYear.js';
-import { SOURCE_TYPES } from './utils/sources.js';
+import { IMPORTED_SOURCES } from './utils/sources.js';
+import { yearOf } from './utils/dates.js';
 import { applyMappings, applyTransactionOverrides } from './utils/vendorMapping.js';
 
 const TABS = [
@@ -104,7 +105,7 @@ export default function App() {
       const { transactions: merged, duplicates, handoffs } = await parseYearFiles(sourceFiles, enabledSources, cardCategories);
       const enabled = Array.isArray(enabledSources) ? new Set(enabledSources) : null;
       setMergeInfo({
-        files: SOURCE_TYPES
+        files: IMPORTED_SOURCES.map((s) => s.type)
           .filter((t) => !enabled || enabled.has(t))
           .reduce((n, t) => n + (sourceFiles?.[t]?.length ?? 0), 0),
         transactions: merged.length,
@@ -182,6 +183,21 @@ export default function App() {
   selectedYearRef.current = selectedYear;
   const handleSynced = async (year) => {
     if (selectedYearRef.current === year) await handleSelectYear(year, { quiet: true });
+  };
+
+  // Cash entries are filed by their own date, which may not be the open year
+  const handleAddCash = async (entry) => {
+    await window.electronAPI.addCash(entry);
+    await handleSynced(selectedYear);
+  };
+  const handleRemoveCash = async (transaction) => {
+    if (!window.confirm(`Delete the cash entry "${transaction.vendor}"?`)) return;
+    try {
+      await window.electronAPI.removeCash(yearOf(transaction.date), transaction.cashId);
+      await handleSynced(selectedYear);
+    } catch (err) {
+      setSaveError(`Could not delete the cash entry: ${err.message}`);
+    }
   };
 
   // ── Loading screen ───────────────────────────────────────────────────────
@@ -344,7 +360,8 @@ export default function App() {
           />
         )}
         {activeTab === TAB_CHARITY && (
-          <CharityTab year={selectedYear} transactions={transactions} loadYear={loadResolvedYear} />
+          <CharityTab year={selectedYear} transactions={transactions} loadYear={loadResolvedYear}
+            onAddCash={handleAddCash} onRemoveCash={handleRemoveCash} />
         )}
         {activeTab === 2 && (
           <VendorTable
@@ -361,6 +378,9 @@ export default function App() {
             transactionOverrides={transactionOverrides}
             onTransactionOverridesChange={setTransactionOverrides}
             incomingFilters={drilldownFilters}
+            year={selectedYear}
+            onAddCash={handleAddCash}
+            onRemoveCash={handleRemoveCash}
           />
         )}
       </main>

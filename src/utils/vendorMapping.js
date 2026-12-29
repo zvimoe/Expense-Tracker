@@ -164,6 +164,8 @@ export function buildRuleIndex(mappings = []) {
  * specific rows back into a generic name.
  */
 export function findRule(t, index) {
+  // Cash entries were typed in as a donation or income; a rule must not change that.
+  if (t.source === 'cash') return null;
   const texts = [t.originalVendor, t.vendor, t.rawVendor]
     .map((x) => String(x ?? '').trim().toLowerCase())
     .filter(Boolean);

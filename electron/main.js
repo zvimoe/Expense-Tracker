@@ -8,6 +8,7 @@ const moneytor = require('./moneytor.js');
 const teller   = require('./teller.js');
 const simplefin = require('./simplefin.js');
 const charity  = require('./charity.js');
+const cash     = require('./cash.js');
 
 const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -27,7 +28,7 @@ function yearDir(year) {
 // The four source kinds a year can hold. Each may now hold MANY files — one
 // per account or per export — which are merged when the year is loaded.
 // Keep in step with src/utils/sources.js
-const SOURCE_TYPES = ['bank', 'credit', 'il-bank', 'il-credit', 'isracard', 'moneytor', 'teller', 'simplefin'];
+const SOURCE_TYPES = ['bank', 'credit', 'il-bank', 'il-credit', 'isracard', 'moneytor', 'teller', 'simplefin', 'cash'];
 
 // Israeli sources that came from exported files. Once a year has Moneytor API
 // data these are switched off by default — Moneytor carries the same accounts,
@@ -73,6 +74,13 @@ function listSourceFiles(year, type) {
       api: true,
       syncedAt: store.syncedAt ?? null,
     }];
+  }
+
+  // Cash entries are one hand-typed list, managed by cash.js.
+  if (type === 'cash') {
+    return fs.existsSync(cash.storePath(DATA_DIR(), year))
+      ? [{ id: 'cash.json', name: 'Cash entries', legacy: false, manual: true }]
+      : [];
   }
 
   const files = [];
@@ -478,6 +486,7 @@ ipcMain.handle('data:addSourceFiles', async (_, { year, type }) => {
 
 /** Delete one imported file from a source. */
 ipcMain.handle('data:removeSourceFile', (_, { year, type, id }) => {
+  if (type === 'cash') throw new Error('Delete cash entries one at a time');
   if (!SOURCE_TYPES.includes(type)) throw new Error(`Unknown source type: ${type}`);
   const p = sourceFilePath(year, type, id);
 
@@ -537,6 +546,15 @@ ipcMain.handle('data:saveTransactionOverrides', (_, { year, transactionOverrides
   const d = yearDir(year);
   ensureDir(d);
   fs.writeFileSync(path.join(d, 'transaction-overrides.json'), JSON.stringify(transactionOverrides, null, 2), 'utf-8');
+  return true;
+});
+
+// ── Cash entries ──────────────────────────────────────────────────────────
+
+ipcMain.handle('cash:add', (_, entry) => cash.add(DATA_DIR(), entry));
+
+ipcMain.handle('cash:remove', (_, { year, id }) => {
+  cash.remove(DATA_DIR(), year, id);
   return true;
 });
 

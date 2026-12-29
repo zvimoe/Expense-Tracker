@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import YearFilesEditor from './YearFilesEditor.jsx';
-import { SOURCES, SOURCE_TYPES } from '../utils/sources.js';
+import { IMPORTED_SOURCES, SOURCE_TYPES } from '../utils/sources.js';
 
 /** A year can be opened as soon as ANY source has at least one file. */
 const fileCount = (info, type) => info?.files?.[type]?.length ?? 0;
@@ -54,7 +54,7 @@ function YearCard({ info, selected, onSelect, onEdit }) {
 
       {/* File presence */}
       <div className="space-y-1.5">
-        {SOURCES.map((s) => (
+        {IMPORTED_SOURCES.map((s) => (
           <FileStatus
             key={s.type}
             label={s.label}

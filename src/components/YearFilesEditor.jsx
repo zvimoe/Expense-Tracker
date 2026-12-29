@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { parseMappingCSV } from '../utils/vendorMapping.js';
-import { SOURCES, SOURCE_TYPES, API_REPLACES } from '../utils/sources.js';
+import { IMPORTED_SOURCES, SOURCE_TYPES, API_REPLACES } from '../utils/sources.js';
 
 /**
  * Manages the files behind one year.
@@ -587,7 +587,7 @@ export default function YearFilesEditor({ year, yearInfo, onClose, onUpdated, me
 
         {/* Sources */}
         <div className="p-6 space-y-3 overflow-y-auto">
-          {SOURCES.map((slot) => {
+          {IMPORTED_SOURCES.map((slot) => {
             const list      = files[slot.type] ?? [];
             const present   = list.length > 0;
             const isLoading = loading === slot.type;

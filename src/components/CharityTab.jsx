@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import AddCashButton from './CashDialog.jsx';
 import { hebrewYearRange, hebrewYearOf, charitySummary, pledgeUsd, isYearPledge, withYearPledge } from '../utils/charity.js';
 
 const usd = (n) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
@@ -98,8 +99,9 @@ function YearlyPledge({ pledge, given, hebrewYear, onSave, disabled }) {
  * left, and the pledge for the year. The open calendar year comes in live; the other
  * half of the Jewish year is read from disk through `loadYear`.
  */
-export default function CharityTab({ year, transactions, loadYear }) {
+export default function CharityTab({ year, transactions, loadYear, onAddCash, onRemoveCash }) {
   const [available,  setAvailable]  = useState(null);   // calendar years on disk
+  const [cashOnly,   setCashOnly]   = useState([]);     // of those, the ones with nothing imported
   const [hebrewYear, setHebrewYear] = useState(() =>
     (String(year) === today().slice(0, 4) ? hebrewYearOf(today()) : Number(year) + 3761));
   const [loaded,  setLoaded]  = useState(null);         // { hebrewYear, others }
@@ -110,10 +112,19 @@ export default function CharityTab({ year, transactions, loadYear }) {
   const range = useMemo(() => hebrewYearRange(hebrewYear), [hebrewYear]);
 
   useEffect(() => {
-    window.electronAPI.listYears().then((list) => setAvailable(list.map((y) => String(y.year)))).catch((e) => setError(cleanError(e)));
     window.electronAPI.loadPledges().then(setPledges).catch((e) => setError(`Could not read your pledges: ${cleanError(e)}`));
     window.electronAPI.loadExcludedIncome().then(setExcluded).catch((e) => setError(`Could not read which income counts: ${cleanError(e)}`));
   }, []);
+
+  // Again after every change: a cash entry can start a new year
+  useEffect(() => {
+    window.electronAPI.listYears().then((list) => {
+      setAvailable(list.map((y) => String(y.year)));
+      setCashOnly(list
+        .filter((y) => !Object.entries(y.files ?? {}).some(([type, files]) => type !== 'cash' && files.length > 0))
+        .map((y) => String(y.year)));
+    }).catch((e) => setError(cleanError(e)));
+  }, [transactions]);
 
   useEffect(() => {
     if (!available) return undefined;
@@ -170,7 +181,7 @@ export default function CharityTab({ year, transactions, loadYear }) {
 
   const pledge = (pledges || []).find((p) => isYearPledge(p, hebrewYear)) ?? null;
   const missing = available
-    ? range.calendarYears.filter((y) => y !== String(year) && !available.includes(y) && y <= today().slice(0, 4))
+    ? range.calendarYears.filter((y) => (!available.includes(y) || cashOnly.includes(y)) && y <= today().slice(0, 4))
     : [];
 
   const left       = summary ? summary.tithe - summary.given : 0;
@@ -189,12 +200,15 @@ export default function CharityTab({ year, transactions, loadYear }) {
           Rosh Hashana to Rosh Hashana: {longDate(range.start)} – {longDate(range.lastDay)}
           {inProgress && ' (so far)'}
         </span>
+        <div className="ml-auto">
+          <AddCashButton onAdd={async (entry) => { await onAddCash(entry); setHebrewYear(hebrewYearOf(entry.date)); }} />
+        </div>
       </div>
 
       {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
       {missing.length > 0 && (
         <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-          There is no {missing.join(' or ')} data, so that part of {hebrewYear} is not included.
+          There is no {missing.join(' or ')} bank or card data, so that part of {hebrewYear} is not included.
         </div>
       )}
 
@@ -255,13 +269,20 @@ export default function CharityTab({ year, transactions, loadYear }) {
                   {summary.donations.map((t, i) => (
                     <li key={`${t.id}-${i}`} className="flex items-center gap-3 px-4 py-2 text-sm">
                       <span className="text-xs text-gray-400 tabular-nums whitespace-nowrap">{t.date}</span>
-                      <span className="flex-1 min-w-0 truncate text-gray-700" title={t.vendor}><bdi>{t.vendor}</bdi></span>
+                      <span className="flex-1 min-w-0 truncate text-gray-700" title={t.vendor}>
+                        <bdi>{t.vendor}</bdi>
+                        {t.cashId && <span className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-lime-100 text-lime-700">Cash</span>}
+                      </span>
                       <span className={`tabular-nums whitespace-nowrap ${t.amount < 0 ? 'text-red-600' : 'text-gray-900'}`}>
                         {t.amount < 0 ? '−' : ''}{usd(Math.abs(t.amount))}
                         {t.amountLocal != null && t.localCurrency !== 'USD' && (
                           <span className="ml-1 text-xs text-gray-400">({ils(t.amountLocal)})</span>
                         )}
                       </span>
+                      {t.cashId && (
+                        <button type="button" onClick={() => onRemoveCash(t)} title="Delete this cash entry"
+                          className="text-gray-300 hover:text-red-500">✕</button>
+                      )}
                     </li>
                   ))}
                 </ul>

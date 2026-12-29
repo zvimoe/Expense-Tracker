@@ -66,6 +66,16 @@ export const SOURCES = [
     badge:    'bg-sky-100 text-sky-700',
     api:      true,
   },
+  {
+    type:     'cash',
+    label:    'Cash',
+    icon:     '💵',
+    desc:     'Cash donations and income typed in by hand',
+    currency: 'ILS',
+    badge:    'bg-lime-100 text-lime-700',
+    // Typed in, so it has no place on the file screens
+    manual:   true,
+  },
   // Teller (electron/teller.js) is not listed: it no longer takes new sign-ups
   // and its Connect script host is gone. The code stays in case that changes.
 ];
@@ -80,6 +90,9 @@ export const US_FILE_SOURCES = ['bank', 'credit'];
 export const API_REPLACES = { moneytor: IL_FILE_SOURCES, simplefin: US_FILE_SOURCES };
 
 export const SOURCE_TYPES = SOURCES.map((s) => s.type);
+
+/** Sources filled by importing or syncing — the ones the file screens manage. */
+export const IMPORTED_SOURCES = SOURCES.filter((s) => !s.manual);
 
 const BY_TYPE = Object.fromEntries(SOURCES.map((s) => [s.type, s]));
 

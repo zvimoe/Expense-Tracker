@@ -154,3 +154,9 @@ and category. Only that transaction changes. Clear a field to go back to the ori
 the income (category **Income**), what was given (category **Donations**), and what is left. One pledge can be
 set for each year, with what was given counted toward it; it is stored in `data/charity-pledges.json`. Untick an income source to leave it out of the 10%; those names are
 kept in `data/charity-excluded-income.json` and apply to every year.
+
+## Cash
+
+**+ Add cash** (Charity and All Transactions) records a cash donation or cash income by hand. Entries are kept in
+`data/<year>/sources/cash/cash.json`, count in every tab, and can be deleted with the ✕ on their row. Vendor mappings do
+not apply to them.

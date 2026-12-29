@@ -47,7 +47,7 @@ export default function NeedsRulePanel({ mappings, onMappingsChange, allCategori
     if (!rows) return [];
     const byVendor = new Map();
     for (const t of applyMappings(rows, mappings)) {
-      if (t.ruleVendor || overrideKeys.has(makeTransactionKey(t))) continue;
+      if (t.source === 'cash' || t.ruleVendor || overrideKeys.has(makeTransactionKey(t))) continue;
       const name = String(t.originalVendor || t.vendor || '').trim();
       if (!name) continue;
       const k = name.toLowerCase();

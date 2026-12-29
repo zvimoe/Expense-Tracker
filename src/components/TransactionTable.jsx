@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import AddCashButton from './CashDialog.jsx';
 import { TransactionEditDialog } from './TransactionOverrideEditor.jsx';
 import { upsertOverride } from '../utils/vendorMapping.js';
 import { toDayKey } from '../utils/dates.js';
@@ -80,7 +81,7 @@ const EMPTY_FILTERS = {
   maxAmount: '',
 };
 
-export default function TransactionTable({ transactions, mappings = [], onMappingsChange, transactionOverrides = [], onTransactionOverridesChange, incomingFilters = null }) {
+export default function TransactionTable({ transactions, mappings = [], onMappingsChange, transactionOverrides = [], onTransactionOverridesChange, incomingFilters = null, year, onAddCash, onRemoveCash }) {
   const [page,        setPage]        = useState(1);
   const [filters,     setFilters]     = useState(() => ({ ...EMPTY_FILTERS, ...(incomingFilters || {}) }));
   const [overrideTarget, setOverrideTarget] = useState(null);
@@ -312,9 +313,10 @@ export default function TransactionTable({ transactions, mappings = [], onMappin
             )}
           </span>
         </span>
-        {totalPages > 1 && (
-          <span>Page {safePage} / {totalPages}</span>
-        )}
+        <span className="flex items-center gap-3">
+          {totalPages > 1 && <span>Page {safePage} / {totalPages}</span>}
+          <AddCashButton openYear={year} onAdd={onAddCash} />
+        </span>
       </div>
 
       {/* ── Table ── */}
@@ -360,6 +362,10 @@ export default function TransactionTable({ transactions, mappings = [], onMappin
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                           </svg>
                         </button>
+                        {t.cashId && (
+                          <button type="button" onClick={() => onRemoveCash(t)} title="Delete this cash entry"
+                            className="flex-shrink-0 text-gray-300 hover:text-red-500">✕</button>
+                        )}
                       </div>
                     </td>
                     <td className="px-4 py-3 max-w-[200px] truncate" title={t.originalVendor}>
