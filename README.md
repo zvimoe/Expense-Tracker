@@ -151,5 +151,6 @@ and category. Only that transaction changes. Clear a field to go back to the ori
 ## Charity tab
 
 **Charity** covers one Jewish year, Rosh Hashana to Rosh Hashana, joining the two calendar years it spans. It shows 10% of
-everything categorised **Income**, what was given (category **Donations**), and what is left. Pledges for the year are
-typed in there and stored in `data/charity-pledges.json`.
+the income (category **Income**), what was given (category **Donations**), and what is left. One pledge can be
+set for each year, with what was given counted toward it; it is stored in `data/charity-pledges.json`. Untick an income source to leave it out of the 10%; those names are
+kept in `data/charity-excluded-income.json` and apply to every year.

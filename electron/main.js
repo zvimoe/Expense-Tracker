@@ -540,12 +540,19 @@ ipcMain.handle('data:saveTransactionOverrides', (_, { year, transactionOverrides
   return true;
 });
 
-// ── Charity pledges ───────────────────────────────────────────────────────
+// ── Charity tab ───────────────────────────────────────────────────────
 
 ipcMain.handle('charity:loadPledges', () => charity.readPledges(DATA_DIR()));
 
 ipcMain.handle('charity:savePledges', (_, pledges) => {
   charity.writePledges(DATA_DIR(), pledges);
+  return true;
+});
+
+ipcMain.handle('charity:loadExcludedIncome', () => charity.readExcludedIncome(DATA_DIR()));
+
+ipcMain.handle('charity:saveExcludedIncome', (_, sources) => {
+  charity.writeExcludedIncome(DATA_DIR(), sources);
   return true;
 });
 

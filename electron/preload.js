@@ -46,9 +46,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** Persists transaction-only overrides for a year to disk. */
   saveTransactionOverrides: (year, transactionOverrides) => ipcRenderer.invoke('data:saveTransactionOverrides', { year, transactionOverrides }),
 
-  // ── Charity pledges (one list for every Jewish year) ────────────────────
+  // ── Charity tab (one list each, for every Jewish year) ──────────────────
+  /** The yearly pledges, one entry per Jewish year. */
   loadPledges: ()        => ipcRenderer.invoke('charity:loadPledges'),
   savePledges: (pledges) => ipcRenderer.invoke('charity:savePledges', pledges),
+  /** Names of income sources left out of the 10%. */
+  loadExcludedIncome: ()        => ipcRenderer.invoke('charity:loadExcludedIncome'),
+  saveExcludedIncome: (sources) => ipcRenderer.invoke('charity:saveExcludedIncome', sources),
 
   // ── Moneytor API (Israeli accounts) ─────────────────────────────────────
   // The token goes in once and stays in the main process; it is never read back.

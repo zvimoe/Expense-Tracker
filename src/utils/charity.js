@@ -2,8 +2,8 @@
  * Charity (maaser) figures for a Jewish year, Rosh Hashana to Rosh Hashana.
  *
  * Transactions are stored by calendar year, so one Jewish year is put together
- * from two of them. Each calendar year contributes only rows dated in it: its
- * files can carry a few rows from the year before, which that year already has.
+ * from two of them. A year's files can also carry a few rows dated in the other
+ * year (a December purchase on a January statement); see rowsOf.
  */
 import { toDayKey, yearOf } from './dates.js';
 import { isIncome, isDonation } from './categories.js';
@@ -47,41 +47,92 @@ export function hebrewYearOf(dateStr) {
   return toDayKey(dateStr) >= dayKey(roshHashana(y)) ? y + 3761 : y + 3760;
 }
 
+const MATCH_DAYS = 5;   // two sources can date the same charge a few days apart
+
+const utcDay = (t) => {
+  const key = toDayKey(t.date);
+  return Date.UTC(Math.floor(key / 10000), (Math.floor(key / 100) % 100) - 1, key % 100) / DAY_MS;
+};
+const amountKey = (t) => Number(t.amountLocal ?? t.amount ?? 0).toFixed(2);
+
+/**
+ * Every dated row of the two calendar years, each counted once. A row stored
+ * under one year but dated in the other is kept only when the other year has no
+ * row of the same amount within MATCH_DAYS — that one is the same transaction.
+ */
+function rowsOf(byYear, calendarYears) {
+  const own = [];
+  const strays = [];
+  for (const y of calendarYears) {
+    for (const t of byYear[y] || []) {
+      if (toDayKey(t.date) == null) continue;
+      (yearOf(t.date) === Number(y) ? own : strays).push(t);
+    }
+  }
+
+  const unmatched = new Map();
+  for (const t of own) {
+    const k = amountKey(t);
+    if (!unmatched.has(k)) unmatched.set(k, []);
+    unmatched.get(k).push({ day: utcDay(t), year: yearOf(t.date) });
+  }
+  const extra = strays.filter((t) => {
+    const same = unmatched.get(amountKey(t)) || [];
+    const i = same.findIndex((o) => o.year === yearOf(t.date) && Math.abs(o.day - utcDay(t)) <= MATCH_DAYS);
+    if (i === -1) return true;
+    same.splice(i, 1);                     // each row can account for one copy
+    return false;
+  });
+  return [...own, ...extra];
+}
+
 /**
  * Income, the tenth of it, and donations within a Jewish year.
- * @param {Object} byYear  { [calendarYear]: resolved transactions }
+ * @param {Object}   byYear    { [calendarYear]: resolved transactions }
+ * @param {string[]} excluded  income sources (by name) left out of the tenth
  */
-export function charitySummary(byYear, range) {
+export function charitySummary(byYear, range, excluded = []) {
+  const leftOut = new Set(excluded);
   const income = [];
   const donations = [];
-  for (const y of range.calendarYears) {
-    for (const t of byYear[y] || []) {
-      const key = toDayKey(t.date);
-      if (key == null || yearOf(t.date) !== Number(y)) continue;
-      if (key < range.fromKey || key >= range.untilKey) continue;
-      if (isIncome(t)) income.push(t);
-      else if (isDonation(t)) donations.push(t);
-    }
+  for (const t of rowsOf(byYear, range.calendarYears)) {
+    const key = toDayKey(t.date);
+    if (key < range.fromKey || key >= range.untilKey) continue;
+    if (isIncome(t)) income.push(t);
+    else if (isDonation(t)) donations.push(t);
   }
   const newestFirst = (a, b) => toDayKey(b.date) - toDayKey(a.date);
   donations.sort(newestFirst);
 
   const sources = new Map();
   for (const t of income) {
-    const row = sources.get(t.vendor) || { vendor: t.vendor, count: 0, total: 0 };
+    const row = sources.get(t.vendor) || { vendor: t.vendor, count: 0, total: 0, counted: !leftOut.has(t.vendor) };
     row.count++;
     row.total -= t.amount || 0;            // money in is negative in the app
     sources.set(t.vendor, row);
   }
 
-  const incomeTotal = income.reduce((sum, t) => sum - (t.amount || 0), 0);
+  const sumOf = (rows) => rows.reduce((sum, row) => sum + row.total, 0);
+  const rows = [...sources.values()].sort((a, b) => b.total - a.total);
+  const incomeTotal = sumOf(rows.filter((row) => row.counted));
   return {
     incomeTotal,
-    incomeSources: [...sources.values()].sort((a, b) => b.total - a.total),
+    leftOutTotal: sumOf(rows.filter((row) => !row.counted)),
+    incomeSources: rows,
     tithe: Math.max(0, incomeTotal * TITHE_RATE),
     donations,
     given: donations.reduce((sum, t) => sum + (t.amount || 0), 0),   // refunds offset
   };
+}
+
+/**
+ * The pledge list with one year's pledge set, or removed when `pledge` is null.
+ * Entries naming a recipient come from an older version and are left alone.
+ */
+export const isYearPledge = (p, hebrewYear) => p.hebrewYear === hebrewYear && !p.to;
+export function withYearPledge(pledges, hebrewYear, pledge) {
+  const rest = pledges.filter((p) => !isYearPledge(p, hebrewYear));
+  return pledge ? [...rest, { hebrewYear, ...pledge }] : rest;
 }
 
 /** A pledge in USD; shekel pledges use the rate of the day they were made. */
