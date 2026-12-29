@@ -47,7 +47,37 @@ export const SOURCES = [
     currency: 'ILS',
     badge:    'bg-teal-100 text-teal-700',
   },
+  {
+    type:     'moneytor',
+    label:    'Moneytor (IL)',
+    icon:     '🔌',
+    desc:     'Israeli bank and card accounts, pulled from the Moneytor API',
+    currency: 'ILS',
+    badge:    'bg-indigo-100 text-indigo-700',
+    // Filled by syncing, not by importing files
+    api:      true,
+  },
+  {
+    type:     'simplefin',
+    label:    'SimpleFIN (US)',
+    icon:     '🔌',
+    desc:     'US bank and card accounts (Capital One…), pulled through SimpleFIN Bridge',
+    currency: 'USD',
+    badge:    'bg-sky-100 text-sky-700',
+    api:      true,
+  },
+  // Teller (electron/teller.js) is not listed: it no longer takes new sign-ups
+  // and its Connect script host is gone. The code stays in case that changes.
 ];
+
+/** Israeli sources that come from exported files — superseded by Moneytor when it has the year. */
+export const IL_FILE_SOURCES = ['il-bank', 'il-credit', 'isracard'];
+
+/** US sources that come from exported files — superseded by Teller when it has the year. */
+export const US_FILE_SOURCES = ['bank', 'credit'];
+
+/** Which file sources each API source stands in for. */
+export const API_REPLACES = { moneytor: IL_FILE_SOURCES, simplefin: US_FILE_SOURCES };
 
 export const SOURCE_TYPES = SOURCES.map((s) => s.type);
 

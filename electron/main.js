@@ -1,9 +1,12 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs   = require('fs');
 
 // File reading / spreadsheet conversion lives in sheetImport.js
-const { fileToCSV, readCSVSmart, splitCSVByYear, serializeCSVRows } = require('./sheetImport.js');
+const { fileToCSV, readCSVSmart, splitCSVByYear, serializeCSVRows, parseCSVRows } = require('./sheetImport.js');
+const moneytor = require('./moneytor.js');
+const teller   = require('./teller.js');
+const simplefin = require('./simplefin.js');
 
 const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -23,7 +26,18 @@ function yearDir(year) {
 // The four source kinds a year can hold. Each may now hold MANY files — one
 // per account or per export — which are merged when the year is loaded.
 // Keep in step with src/utils/sources.js
-const SOURCE_TYPES = ['bank', 'credit', 'il-bank', 'il-credit', 'isracard'];
+const SOURCE_TYPES = ['bank', 'credit', 'il-bank', 'il-credit', 'isracard', 'moneytor', 'teller', 'simplefin'];
+
+// Israeli sources that came from exported files. Once a year has Moneytor API
+// data these are switched off by default — Moneytor carries the same accounts,
+// so keeping both would count every shekel twice. The files stay on disk and
+// can be switched back on per source from the Files editor.
+const IL_FILE_SOURCES = ['il-bank', 'il-credit', 'isracard'];
+const US_FILE_SOURCES = ['bank', 'credit'];
+
+// Each API source and the file sources it stands in for.
+const API_REPLACES = { moneytor: IL_FILE_SOURCES, teller: US_FILE_SOURCES, simplefin: US_FILE_SOURCES };
+const API_CLIENTS  = { moneytor, teller, simplefin };
 
 function sourceFileName(type) {
   return `${type}.csv`;
@@ -46,6 +60,20 @@ function safeName(name) {
  * root; it is listed alongside the rest so nothing needs migrating on disk.
  */
 function listSourceFiles(year, type) {
+  // API sources hold one synced JSON store rather than imported files.
+  if (API_CLIENTS[type]) {
+    const store = API_CLIENTS[type].readStore(DATA_DIR(), year);
+    if (!store) return [];
+    const n = store.transactions?.length ?? 0;
+    return [{
+      id: `${type}.json`,
+      name: `API sync · ${n.toLocaleString()} transactions`,
+      legacy: false,
+      api: true,
+      syncedAt: store.syncedAt ?? null,
+    }];
+  }
+
   const files = [];
 
   const legacy = path.join(yearDir(year), sourceFileName(type));
@@ -104,11 +132,13 @@ function mergeMappingLists(lists) {
       const key = mappingKey(m);
       if (!key) continue;
       const prev = byVendor.get(key);
-      byVendor.set(key, {
+      const merged = {
         vendor:           m.vendor ?? prev?.vendor ?? '',
         mappedVendor:     m.mappedVendor     || prev?.mappedVendor     || '',
         categoryOverride: m.categoryOverride || prev?.categoryOverride || '',
-      });
+      };
+      if ((m.match || prev?.match) === 'contains') merged.match = 'contains';
+      byVendor.set(key, merged);
     }
   }
 
@@ -154,6 +184,35 @@ function readMappings() {
   return merged;
 }
 
+/**
+ * Vendor → category, learned from every US card export on disk (Capital One
+ * puts its own category on each row). API sources such as SimpleFIN carry no
+ * categories, so a vendor seen in an old export gets the category it had
+ * there. The most recent year wins when a vendor appears in several.
+ */
+function readCardCategories() {
+  const out = {};
+  try {
+    const years = fs.readdirSync(DATA_DIR()).filter((n) => /^\d{4}$/.test(n)).sort();
+    for (const y of years) {
+      for (const f of readSourceFiles(y, 'credit')) {
+        if (!f.content) continue;
+        const rows = parseCSVRows(f.content);
+        const head = (rows[0] || []).map((h) => String(h).trim().toLowerCase());
+        const d = head.indexOf('description');
+        const c = head.indexOf('category');
+        if (d === -1 || c === -1) continue;
+        for (const r of rows.slice(1)) {
+          const vendor = String(r[d] ?? '').trim().toLowerCase();
+          const cat    = String(r[c] ?? '').trim();
+          if (vendor && cat) out[vendor] = cat;
+        }
+      }
+    }
+  } catch {}
+  return out;
+}
+
 function writeMappings(mappings) {
   ensureDir(DATA_DIR());
   fs.writeFileSync(sharedMappingsPath(), JSON.stringify(mappings ?? [], null, 2), 'utf-8');
@@ -170,6 +229,37 @@ function readEnabledSources(year) {
     const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
     return Array.isArray(parsed) ? parsed.filter(t => SOURCE_TYPES.includes(t)) : [];
   } catch { return []; }
+}
+
+// Sources switched OFF for a year. Stored as the off-list rather than the
+// on-list so a source that gains files later is counted without anyone having
+// to remember to tick it. null = never chosen, use the default.
+const disabledPath = (year) => path.join(yearDir(year), 'disabled-sources.json');
+
+function readDisabledSources(year) {
+  try {
+    if (!fs.existsSync(disabledPath(year))) return null;
+    const parsed = JSON.parse(fs.readFileSync(disabledPath(year), 'utf-8'));
+    return Array.isArray(parsed) ? parsed.filter((t) => SOURCE_TYPES.includes(t)) : null;
+  } catch { return null; }
+}
+
+function writeDisabledSources(year, disabled) {
+  ensureDir(yearDir(year));
+  const clean = [...new Set((disabled ?? []).filter((t) => SOURCE_TYPES.includes(t)))];
+  fs.writeFileSync(disabledPath(year), JSON.stringify(clean, null, 2), 'utf-8');
+}
+
+/**
+ * The sources counted for a year, out of those that have data: everything
+ * the user has not switched off. An API source and the files it stands in for
+ * are both on by default; the renderer hands off between them by date (see
+ * applyHandoff in App.jsx), so a sync that only reaches back a few months
+ * never hides the months before it.
+ */
+function effectiveEnabledSources(year, available) {
+  const off = readDisabledSources(year) ?? [];
+  return available.filter((t) => !off.includes(t));
 }
 
 function writeEnabledSources(year, enabledSources) {
@@ -250,7 +340,7 @@ ipcMain.handle('data:listYears', () => {
           hasILCredit: files['il-credit'].length > 0,
           hasMappings: fs.existsSync(sharedMappingsPath()) || fs.existsSync(path.join(d, 'mappings.json')),
           files,
-          enabledSources: readEnabledSources(year),
+          enabledSources: effectiveEnabledSources(year, SOURCE_TYPES.filter((t) => files[t].length > 0)),
         };
       });
   } catch { return []; }
@@ -280,9 +370,8 @@ ipcMain.handle('data:loadYear', (_, year) => {
 
   const mappings = readMappings();   // shared across every year
 
-  let enabledSources = readEnabledSources(year);
   const availableSources = SOURCE_TYPES.filter((type) => sourceFiles[type].length > 0);
-  if (!enabledSources.length) enabledSources = availableSources;
+  const enabledSources = effectiveEnabledSources(year, availableSources);
 
   let transactionOverrides = [];
   const to = path.join(d, 'transaction-overrides.json');
@@ -295,6 +384,7 @@ ipcMain.handle('data:loadYear', (_, year) => {
     mappings,
     enabledSources,
     transactionOverrides,
+    cardCategories: readCardCategories(),
   };
 });
 
@@ -436,6 +526,12 @@ ipcMain.handle('data:saveEnabledSources', (_, { year, enabledSources }) => {
   return true;
 });
 
+/** Switch sources off (or back on) for a year. */
+ipcMain.handle('data:saveDisabledSources', (_, { year, disabledSources }) => {
+  writeDisabledSources(year, disabledSources);
+  return true;
+});
+
 ipcMain.handle('data:saveTransactionOverrides', (_, { year, transactionOverrides }) => {
   const d = yearDir(year);
   ensureDir(d);
@@ -471,4 +567,154 @@ ipcMain.handle('dialog:openFile', async () => {
   if (canceled || !filePaths.length) return null;
   const content = readCSVSmart(filePaths[0]);
   return { fileName: path.basename(filePaths[0]), content };
+});
+
+// ── Moneytor API ──────────────────────────────────────────────────────────
+
+ipcMain.handle('moneytor:status', () => moneytor.status(DATA_DIR()));
+
+ipcMain.handle('moneytor:setToken', (_, token) => {
+  moneytor.saveToken(token);
+  return moneytor.status(DATA_DIR());
+});
+
+ipcMain.handle('moneytor:clearToken', () => {
+  moneytor.clearToken();
+  return moneytor.status(DATA_DIR());
+});
+
+ipcMain.handle('moneytor:test', () => moneytor.testConnection());
+
+ipcMain.handle('moneytor:syncYear', async (_, year) => {
+  ensureDir(DATA_DIR());
+  const result = await moneytor.syncYear(DATA_DIR(), year);
+
+  return result;
+});
+
+// ── Teller API (US accounts) ──────────────────────────────────────────────
+
+ipcMain.handle('teller:status', () => teller.status(DATA_DIR()));
+
+ipcMain.handle('teller:setAppId', (_, appId) => {
+  teller.setAppId(appId);
+  return teller.status(DATA_DIR());
+});
+
+/** Pick certificate.pem and private_key.pem from the teller.zip download. */
+ipcMain.handle('teller:pickCertificates', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Select certificate.pem and private_key.pem (from teller.zip)',
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Teller certificate', extensions: ['pem'] }, { name: 'All Files', extensions: ['*'] }],
+  });
+  if (canceled || !filePaths.length) return null;
+  teller.setCertificateFiles(filePaths);
+  return teller.status(DATA_DIR());
+});
+
+ipcMain.handle('teller:institutions', () => teller.institutions());
+
+ipcMain.handle('teller:removeEnrollment', async (_, id) => {
+  await teller.removeEnrollment(id);
+  return teller.status(DATA_DIR());
+});
+
+ipcMain.handle('teller:forget', () => {
+  teller.forget();
+  return teller.status(DATA_DIR());
+});
+
+/**
+ * Open Teller Connect in its own window. The bank sign-in happens on Teller's
+ * page; only the resulting enrollment (access token) comes back, and it goes
+ * straight into the encrypted store. Resolves { connected, institution }.
+ */
+let connectWindow = null;
+ipcMain.handle('teller:connect', (_, enrollmentId) => new Promise((resolve, reject) => {
+  let settings;
+  try { settings = { ...teller.connectSettings(), enrollmentId: enrollmentId || undefined }; }
+  catch (err) { reject(err); return; }
+
+  const previous = connectWindow;
+
+  const win = new BrowserWindow({
+    width: 460, height: 720, title: 'Connect your bank',
+    parent: BrowserWindow.getAllWindows()[0], modal: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'teller-connect-preload.js'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+    },
+  });
+  connectWindow = win;
+  if (previous && !previous.isDestroyed()) previous.close();
+  win.setMenuBarVisibility(false);
+  // Some banks finish sign-in in a pop-up; let Teller open those.
+  win.webContents.setWindowOpenHandler(() => ({ action: 'allow' }));
+
+  let done = false;
+  const finish = (result) => {
+    if (done) return;
+    done = true;
+    // A newer Connect window may have replaced this one; leave its handlers be.
+    if (connectWindow === win) {
+      ipcMain.removeHandler('tellerConnect:settings');
+      ipcMain.removeAllListeners('tellerConnect:success');
+      ipcMain.removeAllListeners('tellerConnect:exit');
+      connectWindow = null;
+    }
+    resolve(result);
+  };
+
+  ipcMain.removeHandler('tellerConnect:settings');
+  ipcMain.handle('tellerConnect:settings', () => settings);
+  ipcMain.on('tellerConnect:success', (event, enrollment) => {
+    if (event.sender !== win.webContents) return;
+    try {
+      teller.addEnrollment(enrollment);
+      finish({ connected: true, institution: enrollment?.enrollment?.institution?.name || 'Bank' });
+    } catch (err) {
+      finish({ connected: false, error: err.message });
+    }
+    setTimeout(() => { if (!win.isDestroyed()) win.close(); }, 1200);
+  });
+  ipcMain.on('tellerConnect:exit', (event) => {
+    if (event.sender !== win.webContents) return;
+    // Leave the window open so the user can try again; closing it finishes.
+  });
+  win.on('closed', () => finish({ connected: false }));
+
+  win.loadFile(path.join(__dirname, 'teller-connect.html'));
+}));
+
+ipcMain.handle('teller:syncYear', async (_, year) => {
+  ensureDir(DATA_DIR());
+  const result = await teller.syncYear(DATA_DIR(), year);
+
+  return result;
+});
+
+// ── SimpleFIN Bridge (US accounts) ────────────────────────────────────────
+
+ipcMain.handle('simplefin:status', () => simplefin.status(DATA_DIR()));
+
+ipcMain.handle('simplefin:claim', async (_, setupToken) => {
+  await simplefin.claim(setupToken);
+  return simplefin.status(DATA_DIR());
+});
+
+ipcMain.handle('simplefin:test', () => simplefin.testConnection());
+
+ipcMain.handle('simplefin:forget', () => {
+  simplefin.forget();
+  return simplefin.status(DATA_DIR());
+});
+
+/** Open the Bridge's account page in the user's browser (fixed URL only). */
+ipcMain.handle('simplefin:openSite', () => shell.openExternal('https://beta-bridge.simplefin.org/my-account'));
+
+ipcMain.handle('simplefin:syncYear', async (_, year, options) => {
+  ensureDir(DATA_DIR());
+  const result = await simplefin.syncYear(DATA_DIR(), year, { recentOnly: !!options?.recentOnly });
+  return result;
 });

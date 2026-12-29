@@ -13,6 +13,12 @@ const CREDIT_ALIASES   = ['credit', 'credit amount', 'deposit', 'deposit amount'
 const TX_TYPE_ALIASES  = ['transaction type', 'type', 'transaction kind', 'dr/cr'];
 
 /**
+ * Some US bank exports write MM/DD/YY. The rest of the app only understands
+ * four-digit years, so expand them; any other shape is returned unchanged.
+ */
+const fullYear = (date) => date.replace(/^(\d{1,2}\/\d{1,2}\/)(\d{2})$/, (_, monthDay, yy) => `${monthDay}20${yy}`);
+
+/**
  * Parser for US bank and US credit-card CSVs.
  * Handles both a single amount column (with optional Transaction Type sign)
  * and separate Debit / Credit columns.
@@ -32,7 +38,7 @@ export class USParser extends BaseParser {
   }
 
   normalizeRow(row, cols, source, currency) {
-    const date    = cols.date   ? String(row[cols.date]   ?? '').trim() : '';
+    const date    = fullYear(cols.date ? String(row[cols.date] ?? '').trim() : '');
     const vendor  = this.cleanText(cols.vendor ? row[cols.vendor] : 'Unknown') || 'Unknown';
     const category = cols.category && row[cols.category]
       ? String(row[cols.category]).trim() || 'Uncategorized'

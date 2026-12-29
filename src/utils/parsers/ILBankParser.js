@@ -25,6 +25,12 @@ const DEBIT_ALIASES  = ['חובה', 'חיוב', 'משיכה', 'debit', 'withdraw
 const CREDIT_ALIASES = ['זכות', 'הפקדה', 'הכנסה', 'deposit', 'credit'];
 const AMOUNT_ALIASES = ['סכום', 'סכום הפעולה', 'amount'];
 
+// Outgoing transfers ("העברה מהחשבון", Bit, PayBox). Moneytor files these as
+// BANK_TRANSFER → "Bank Transfer"; giving file rows the same name means hiding
+// that category hides it in every year, not just the synced ones.
+// Keep in step with TRANSFER_DESC in MoneytorParser.js
+const TRANSFER_DESC = /^(העברה(?! לבנק אחר)|bit\b|paybox\b)/i;
+
 /**
  * Parser for Israeli bank-account CSV exports (Hebrew column names).
  *
@@ -86,7 +92,7 @@ export class ILBankParser extends BaseParser {
       originalVendor: vendor,
       amount: amountUsd,
       amountLocal: amountIls,
-      category: 'IL Bank',
+      category: TRANSFER_DESC.test(vendor) ? 'Bank Transfer' : 'IL Bank',
       source,
       currency: 'USD',
     };

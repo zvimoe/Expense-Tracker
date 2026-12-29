@@ -15,6 +15,9 @@
 import { USParser }      from './parsers/USParser.js';
 import { ILCreditParser } from './parsers/ILCreditParser.js';
 import { ILBankParser }   from './parsers/ILBankParser.js';
+import { MoneytorParser } from './parsers/MoneytorParser.js';
+import { TellerParser }   from './parsers/TellerParser.js';
+import { SimpleFINParser } from './parsers/SimpleFINParser.js';
 import { sourceInfo }     from './sources.js';
 
 // Which parser reads each source. Israeli card issuers (Visa Cal, Isracard)
@@ -26,6 +29,12 @@ const PARSERS = {
   'il-bank':   new ILBankParser(),
   'il-credit': new ILCreditParser(),
   'isracard':  new ILCreditParser(),
+  // Not a CSV: the JSON store the Moneytor API sync writes
+  'moneytor':  new MoneytorParser(),
+  // Not a CSV: the JSON store the Teller API sync writes
+  'teller':    new TellerParser(),
+  // Not a CSV: the JSON store the SimpleFIN Bridge sync writes
+  'simplefin': new SimpleFINParser(),
 };
 
 /**

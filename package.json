@@ -1,6 +1,6 @@
 {
   "name": "expense-tracker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Expense Tracker — offline desktop app for CSV financial data",
   "main": "electron/main.js",
   "scripts": {

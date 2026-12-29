@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import TransactionOverrideEditor from './TransactionOverrideEditor.jsx';
+import { TransactionEditDialog } from './TransactionOverrideEditor.jsx';
+import { upsertOverride } from '../utils/vendorMapping.js';
 import { toDayKey } from '../utils/dates.js';
 import { sourceInfo, SOURCE_OPTS } from '../utils/sources.js';
 
@@ -9,6 +10,54 @@ function SourceBadge({ source }) {
     <span className={`px-2 py-0.5 rounded-full text-xs font-semibold whitespace-nowrap ${s.badge}`}>
       {s.label}
     </span>
+  );
+}
+
+/**
+ * A transaction's name, editable in place: click it, type, then Enter or click
+ * away to save. Escape cancels; clearing it restores the original name.
+ */
+function EditableName({ transaction, onRename }) {
+  const [draft, setDraft] = useState(null);   // null = not editing
+
+  // Enter and Escape remove the input, which can itself fire a blur.
+  const closed = useRef(true);
+  const open = () => { closed.current = false; setDraft(transaction.vendor); };
+  const close = (save) => {
+    if (closed.current) return;
+    closed.current = true;
+    setDraft(null);
+    if (save && draft.trim() !== transaction.vendor) onRename(draft);
+  };
+
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        dir="auto"
+        onClick={open}
+        title={`${transaction.vendor} — click to rename`}
+        className="truncate text-left hover:text-blue-600 hover:underline decoration-dotted underline-offset-4 cursor-text"
+      >
+        {transaction.vendor}
+      </button>
+    );
+  }
+  return (
+    <input
+      autoFocus
+      dir="auto"
+      aria-label="Transaction name"
+      value={draft}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => close(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') close(true);
+        if (e.key === 'Escape') close(false);
+      }}
+      className="peer flex-1 min-w-0 px-2 py-1 -my-1 text-sm border border-blue-400 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+    />
   );
 }
 
@@ -44,6 +93,11 @@ export default function TransactionTable({ transactions, mappings = [], onMappin
     setFilters({ ...EMPTY_FILTERS, ...incomingFilters });
     setPage(1);
   }, [incomingFilters]);
+
+  const renameTransaction = (transaction, vendor) =>
+    onTransactionOverridesChange?.(
+      upsertOverride(transactionOverrides, transaction, { vendor, category: transaction.category })
+    );
 
   const setFilter = (key, val) => {
     setFilters((prev) => ({ ...prev, [key]: val }));
@@ -288,19 +342,19 @@ export default function TransactionTable({ transactions, mappings = [], onMappin
                 pageData.map((t, i) => (
                   <tr key={i} className="hover:bg-gray-50 transition-colors">
                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{t.date || '—'}</td>
-                    <td className="px-4 py-3 font-medium text-gray-900 max-w-xs" title={t.vendor}>
+                    <td className="px-4 py-3 font-medium text-gray-900 max-w-xs">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="truncate">{t.vendor}</span>
+                        <EditableName key={t.id} transaction={t} onRename={(name) => renameTransaction(t, name)} />
                         {t.originalVendor && t.originalVendor !== t.vendor && (
-                          <span className="text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                          <span className="text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded-full whitespace-nowrap peer-focus:hidden">
                             from {t.originalVendor}
                           </span>
                         )}
                         <button
                           type="button"
                           onClick={() => setOverrideTarget(t)}
-                          className="ml-1 text-gray-400 hover:text-blue-600 transition-colors"
-                          title="Edit transaction override"
+                          className="ml-1 flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors"
+                          title="Edit name and category"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -347,12 +401,11 @@ export default function TransactionTable({ transactions, mappings = [], onMappin
       </div>
 
       {overrideTarget && (
-        <TransactionOverrideEditor
-          transactions={transactions}
+        <TransactionEditDialog
+          transaction={overrideTarget}
           overrides={transactionOverrides}
           onOverridesChange={onTransactionOverridesChange}
           onClose={() => setOverrideTarget(null)}
-          initialTransaction={overrideTarget}
         />
       )}
 

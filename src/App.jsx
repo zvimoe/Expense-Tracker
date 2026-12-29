@@ -5,9 +5,10 @@ import CategorySummary from './components/CategorySummary.jsx';
 import MonthlyBoard from './components/MonthlyBoard.jsx';
 import TransactionTable from './components/TransactionTable.jsx';
 import VendorMappingEditor from './components/VendorMappingEditor.jsx';
+import SyncButton from './components/SyncButton.jsx';
 import YearFilesEditor from './components/YearFilesEditor.jsx';
 import TransactionOverrideEditor from './components/TransactionOverrideEditor.jsx';
-import { parseCSV, mergeSourceFiles } from './utils/parseCSV.js';
+import { parseYearFiles } from './utils/loadYear.js';
 import { SOURCE_TYPES } from './utils/sources.js';
 import { applyMappings, applyTransactionOverrides } from './utils/vendorMapping.js';
 
@@ -26,34 +27,13 @@ const TAB_TRANSACTIONS = 3;
  * the comparison year, which is read-only and so needs no state of its own.
  */
 async function loadResolvedYear(year) {
-  const { sourceFiles, mappings, transactionOverrides } = await window.electronAPI.loadYear(year);
-  const { transactions } = await parseYearFiles(sourceFiles);
+  const { sourceFiles, mappings, transactionOverrides, enabledSources, cardCategories } = await window.electronAPI.loadYear(year);
+  const { transactions } = await parseYearFiles(sourceFiles, enabledSources, cardCategories);
 
   return applyTransactionOverrides(
     applyMappings(transactions, mappings || []),
     transactionOverrides || []
   );
-}
-
-/**
- * Parse every imported file of every source and merge them into one list.
- * A source can hold many files — one per account, or one per month — so each
- * is parsed on its own and duplicates between overlapping exports are dropped.
- */
-async function parseYearFiles(sourceFiles) {
-  const files = [];
-
-  for (const type of SOURCE_TYPES) {
-    for (const file of sourceFiles?.[type] ?? []) {
-      if (!file.content) continue;
-      files.push({
-        name:         `${type}/${file.name}`,
-        transactions: await parseCSV(file.content, type),
-      });
-    }
-  }
-
-  return mergeSourceFiles(files);
 }
 
 export default function App() {
@@ -65,7 +45,6 @@ export default function App() {
   const [showMappings,     setShowMappings]     = useState(false);
   const [showFilesEditor,  setShowFilesEditor]  = useState(false);
   const [showTransactionOverrides, setShowTransactionOverrides] = useState(false);
-  const [transactionOverrideTarget, setTransactionOverrideTarget] = useState(null);
   const [yearInfo,         setYearInfo]         = useState(null);
   const [loadError,        setLoadError]        = useState(null);
   const [loadingYear,      setLoadingYear]      = useState(false);
@@ -104,37 +83,48 @@ export default function App() {
       .catch((err) => setSaveError(`Could not save your transaction changes: ${err.message}`));
   }, [transactionOverrides, selectedYear]);
 
-  // Load a year's data from disk
-  const handleSelectYear = async (year) => {
+  // Load a year's data from disk. `quiet` refreshes the open year in place,
+  // keeping the current tab and filters.
+  const handleSelectYear = async (year, { quiet = false } = {}) => {
     setLoadError(null);
-    setLoadingYear(true);
-    mappingsInitialized.current = false;
-    overridesInitialized.current = false;
+    if (!quiet) setLoadingYear(true);
 
     try {
       const {
         sourceFiles,
         mappings: savedMappings,
         transactionOverrides: savedTransactionOverrides,
+        enabledSources,
+        cardCategories,
       } = await window.electronAPI.loadYear(year);
 
-      const { transactions: merged, duplicates } = await parseYearFiles(sourceFiles);
+      const { transactions: merged, duplicates, handoffs } = await parseYearFiles(sourceFiles, enabledSources, cardCategories);
+      const enabled = Array.isArray(enabledSources) ? new Set(enabledSources) : null;
       setMergeInfo({
-        files: SOURCE_TYPES.reduce((n, t) => n + (sourceFiles?.[t]?.length ?? 0), 0),
+        files: SOURCE_TYPES
+          .filter((t) => !enabled || enabled.has(t))
+          .reduce((n, t) => n + (sourceFiles?.[t]?.length ?? 0), 0),
         transactions: merged.length,
         duplicates,
+        handoffs,
       });
 
       // Refresh year info for the files editor
       const list = await window.electronAPI.listYears();
       setYearInfo(list.find((y) => y.year === String(year)) || { year: String(year) });
 
+      // The values set below come from disk, so the next save effect is skipped.
+      // Reset only now: a change made while loading must still be saved.
+      mappingsInitialized.current = false;
+      overridesInitialized.current = false;
       setSelectedYear(String(year));
       setRawTransactions(merged);
       setMappings(savedMappings || []);
       setTransactionOverrides(savedTransactionOverrides || []);
-      setActiveTab(0);
-      setDrilldownFilters(null);
+      if (!quiet) {
+        setActiveTab(0);
+        setDrilldownFilters(null);
+      }
 
       // Best-effort: load the previous year for the Monthly comparison.
       // Its absence is normal, so a failure here must not fail the whole load.
@@ -163,7 +153,6 @@ export default function App() {
     setPriorTransactions(null);
     setDrilldownFilters(null);
     setShowTransactionOverrides(false);
-    setTransactionOverrideTarget(null);
     setLoadError(null);
     mappingsInitialized.current = false;
     overridesInitialized.current = false;
@@ -177,13 +166,19 @@ export default function App() {
   };
 
   const handleOpenTransactionOverrides = () => {
-    setTransactionOverrideTarget(transactions?.[0] || null);
     setShowTransactionOverrides(true);
   };
 
   // After editing files in the year editor, reload the year data
   const handleFilesUpdated = async () => {
     if (selectedYear) await handleSelectYear(selectedYear);
+  };
+
+  // After an API sync: refresh in place, unless another year was opened meanwhile
+  const selectedYearRef = useRef(null);
+  selectedYearRef.current = selectedYear;
+  const handleSynced = async (year) => {
+    if (selectedYearRef.current === year) await handleSelectYear(year, { quiet: true });
   };
 
   // ── Loading screen ───────────────────────────────────────────────────────
@@ -247,6 +242,8 @@ export default function App() {
           <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded-md">
             {transactions.length.toLocaleString()} transactions
           </span>
+
+          <SyncButton key={selectedYear} year={selectedYear} onSynced={handleSynced} onConnect={() => setShowFilesEditor(true)} />
 
           {/* Edit year files */}
           <button
@@ -377,11 +374,7 @@ export default function App() {
           transactions={transactions || []}
           overrides={transactionOverrides}
           onOverridesChange={setTransactionOverrides}
-          onClose={() => {
-            setShowTransactionOverrides(false);
-            setTransactionOverrideTarget(null);
-          }}
-          initialTransaction={transactionOverrideTarget}
+          onClose={() => setShowTransactionOverrides(false)}
         />
       )}
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { makeTransactionKey } from '../utils/vendorMapping.js';
+import { overrideKeyOf, upsertOverride } from '../utils/vendorMapping.js';
 
 function formatTransactionLabel(transaction) {
   const parts = [transaction?.date || '—', transaction?.vendor || '—'];
@@ -7,22 +7,28 @@ function formatTransactionLabel(transaction) {
   return parts.join(' • ');
 }
 
+function formatAmount({ amount, amountLocal, localCurrency }) {
+  const money = (n, symbol) => `${symbol}${Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const usd = `${amount < 0 ? '+' : ''}${money(amount, '$')}`;
+  return amountLocal != null && localCurrency !== 'USD' ? `${usd} (${money(amountLocal, '₪')})` : usd;
+}
+
 function OverrideForm({
   transactions,
   overrides,
-  onSave,
+  onChange,
   onCancel,
-  onDelete,
   initialEntry = null,
-  initialTransaction = null,
+  lockedTransaction = null,
 }) {
+  // Opened from a row: that row is the only choice, so there is no list.
   const transactionOptions = useMemo(() =>
-    transactions.map((transaction) => ({
-      key: makeTransactionKey(transaction),
+    (lockedTransaction ? [lockedTransaction] : transactions).map((transaction) => ({
+      key: overrideKeyOf(transaction),
       transaction,
       label: formatTransactionLabel(transaction),
     })),
-    [transactions]
+    [transactions, lockedTransaction]
   );
 
   const [selectedKey, setSelectedKey] = useState('');
@@ -37,16 +43,17 @@ function OverrideForm({
       return;
     }
 
-    const defaultKey = initialEntry?.transactionKey || (initialTransaction ? makeTransactionKey(initialTransaction) : transactionOptions[0].key);
-    const existing = overrides.find((entry) => entry.transactionKey === defaultKey);
+    // Start from what the row shows now, so the name can be edited in place.
+    const defaultKey = initialEntry?.transactionKey || transactionOptions[0].key;
+    const current = transactionOptions.find((option) => option.key === defaultKey)?.transaction;
     setSelectedKey(defaultKey);
-    setVendorOverride(existing?.vendorOverride || initialEntry?.vendorOverride || '');
-    setCategoryOverride(existing?.categoryOverride || initialEntry?.categoryOverride || '');
-  }, [initialEntry, initialTransaction, overrides, transactionOptions]);
+    setVendorOverride(current?.vendor || initialEntry?.vendorOverride || '');
+    setCategoryOverride(current?.category || initialEntry?.categoryOverride || '');
+  }, [initialEntry, transactionOptions]);
 
   const selectedTransaction = useMemo(() => {
-    return transactionOptions.find((option) => option.key === selectedKey)?.transaction || initialTransaction || null;
-  }, [initialTransaction, selectedKey, transactionOptions]);
+    return transactionOptions.find((option) => option.key === selectedKey)?.transaction || null;
+  }, [selectedKey, transactionOptions]);
 
   const existingOverride = useMemo(() => {
     if (!selectedKey) return null;
@@ -55,33 +62,28 @@ function OverrideForm({
 
   const handleSelect = (key) => {
     const option = transactionOptions.find((item) => item.key === key);
-    const existing = overrides.find((entry) => entry.transactionKey === key);
     setSelectedKey(key);
-    setVendorOverride(existing?.vendorOverride || option?.transaction?.vendor || '');
-    setCategoryOverride(existing?.categoryOverride || option?.transaction?.category || '');
+    setVendorOverride(option?.transaction?.vendor || '');
+    setCategoryOverride(option?.transaction?.category || '');
   };
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    if (!selectedTransaction) return;
-
-    const nextValue = (vendorOverride || '').trim();
-    const nextCategory = (categoryOverride || '').trim();
-    if (!nextValue && !nextCategory) {
-      onDelete(selectedKey);
+    if (selectedTransaction) {
+      onChange(upsertOverride(overrides, selectedTransaction, { vendor: vendorOverride, category: categoryOverride }));
       return;
     }
-
-    onSave({
-      transactionKey: selectedKey,
-      vendorOverride: nextValue,
-      categoryOverride: nextCategory,
-    });
+    // An override whose transaction is no longer in this year's data
+    onChange(overrides.map((entry) => (entry.transactionKey === selectedKey
+      ? { ...entry, vendorOverride: vendorOverride.trim(), categoryOverride: categoryOverride.trim() }
+      : entry)));
   };
+
+  const handleRemove = () => onChange(overrides.filter((entry) => entry.transactionKey !== selectedKey));
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
+      {!lockedTransaction && <div>
         <label className="block text-xs font-semibold text-gray-600 mb-1">Transaction</label>
         <select
           value={selectedKey}
@@ -94,20 +96,22 @@ function OverrideForm({
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       {selectedTransaction && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 space-y-1">
           <div><span className="font-semibold text-gray-700">Date:</span> {selectedTransaction.date || '—'}</div>
           <div><span className="font-semibold text-gray-700">Source:</span> {selectedTransaction.source || '—'}</div>
-          <div><span className="font-semibold text-gray-700">Current vendor:</span> {selectedTransaction.vendor || '—'}</div>
-          <div><span className="font-semibold text-gray-700">Current category:</span> {selectedTransaction.category || '—'}</div>
+          <div><span className="font-semibold text-gray-700">Amount:</span> {formatAmount(selectedTransaction)}</div>
+          <div><span className="font-semibold text-gray-700">Original name:</span> <bdi>{selectedTransaction.originalVendor || selectedTransaction.vendor || '—'}</bdi></div>
         </div>
       )}
 
       <div>
-        <label className="block text-xs font-semibold text-gray-600 mb-1">Vendor override</label>
+        <label className="block text-xs font-semibold text-gray-600 mb-1">Name</label>
         <input
+          autoFocus={!!lockedTransaction}
+          dir="auto"
           value={vendorOverride}
           onChange={(event) => setVendorOverride(event.target.value)}
           className="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
@@ -116,7 +120,7 @@ function OverrideForm({
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-gray-600 mb-1">Category override</label>
+        <label className="block text-xs font-semibold text-gray-600 mb-1">Category</label>
         <input
           value={categoryOverride}
           onChange={(event) => setCategoryOverride(event.target.value)}
@@ -128,7 +132,7 @@ function OverrideForm({
       <div className="flex items-center justify-between gap-2 pt-1">
         <button
           type="button"
-          onClick={() => onDelete(selectedKey)}
+          onClick={handleRemove}
           disabled={!existingOverride}
           className="px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -139,11 +143,38 @@ function OverrideForm({
             Cancel
           </button>
           <button type="submit" className="px-3 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors">
-            Save override
+            {lockedTransaction ? 'Save' : 'Save override'}
           </button>
         </div>
       </div>
     </form>
+  );
+}
+
+/** Edit one transaction, opened from its row: no list, nothing to choose. */
+export function TransactionEditDialog({ transaction, overrides = [], onOverridesChange, onClose }) {
+  return (
+    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
+      <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl border border-gray-200" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900">Edit transaction</h3>
+            <p className="mt-1 text-xs text-gray-500">
+              Changes only this transaction. Clear a field to go back to its original value.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600">✕</button>
+        </div>
+        <div className="mt-4">
+          <OverrideForm
+            lockedTransaction={transaction}
+            overrides={overrides}
+            onChange={(next) => { onOverridesChange?.(next); onClose(); }}
+            onCancel={onClose}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -152,7 +183,6 @@ export default function TransactionOverrideEditor({
   overrides = [],
   onOverridesChange,
   onClose,
-  initialTransaction = null,
 }) {
   const [search, setSearch] = useState('');
   const [editingEntry, setEditingEntry] = useState(null);
@@ -160,7 +190,7 @@ export default function TransactionOverrideEditor({
 
   const transactionOptions = useMemo(() =>
     transactions.map((transaction) => ({
-      key: makeTransactionKey(transaction),
+      key: overrideKeyOf(transaction),
       transaction,
       label: formatTransactionLabel(transaction),
     })),
@@ -186,12 +216,8 @@ export default function TransactionOverrideEditor({
     });
   }, [byKey, overrides, search]);
 
-  const handleSaveEntry = (entry) => {
+  const handleFormChange = (nextEntries) => {
     if (!onOverridesChange) return;
-    const nextEntries = [...overrides];
-    const existingIndex = nextEntries.findIndex((item) => item.transactionKey === entry.transactionKey);
-    if (existingIndex >= 0) nextEntries[existingIndex] = entry;
-    else nextEntries.push(entry);
     onOverridesChange(nextEntries);
     setEditingEntry(null);
   };
@@ -206,7 +232,7 @@ export default function TransactionOverrideEditor({
   const openNewEntry = () => {
     const firstTransaction = transactionOptions[0]?.transaction || null;
     setEditingEntry({
-      transactionKey: firstTransaction ? makeTransactionKey(firstTransaction) : '',
+      transactionKey: firstTransaction ? overrideKeyOf(firstTransaction) : '',
       vendorOverride: '',
       categoryOverride: '',
     });
@@ -347,10 +373,8 @@ export default function TransactionOverrideEditor({
                 transactions={transactions}
                 overrides={overrides}
                 initialEntry={editingEntry.transactionKey ? editingEntry : null}
-                initialTransaction={initialTransaction}
-                onSave={handleSaveEntry}
+                onChange={handleFormChange}
                 onCancel={() => setEditingEntry(null)}
-                onDelete={handleDeleteEntry}
               />
             </div>
           </div>

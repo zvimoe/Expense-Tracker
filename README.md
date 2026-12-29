@@ -121,3 +121,29 @@ expense-tracker/
 ├── tailwind.config.js
 └── postcss.config.js
 ```
+
+## Moneytor API (Israeli accounts)
+
+Israeli bank and card transactions can come from [Moneytor](https://app.moneytor.co.il/docs) instead of exported files.
+
+1. In Moneytor, create an API token under **Settings → API** (needs Premium; tokens last 6 months).
+2. In the app, open a year → **Edit Files** → **Moneytor (IL)**, paste the token and click **Connect**.
+3. Click **Sync <year>**. Rows are filed under the year of their purchase date and stored raw in
+   `data/<year>/sources/moneytor/moneytor.json`. Re-syncing merges by Moneytor id and never drops rows.
+
+Once a year has Moneytor data, the Israeli file sources (IL Bank, Visa Cal, Isracard) are switched **off** for that
+year so nothing is counted twice. The files stay on disk; tick **Included** on a source to use it again.
+The shared vendor mappings apply to Moneytor rows exactly as to file rows (matched on the description).
+The token is kept encrypted in the main process (`moneytor-token.bin`, via Electron `safeStorage`) and never reaches the UI.
+API limits: 30 requests/hour, 300/day — a year's sync is usually 1–3 requests.
+
+## Sync button
+
+**Sync** in the dashboard header pulls the open year from every connected API (Moneytor and SimpleFIN) and refreshes the
+page in place. SimpleFIN is read only from 30 days before the last sync, to stay well under its limit of about 24
+requests a day. Use **Edit Files** → **SimpleFIN (US)** → **Re-sync** to read the whole year again.
+
+## Editing one transaction
+
+In **All Transactions**, click a name to rename it (Enter saves, Escape cancels), or click the pencil to change its name
+and category. Only that transaction changes. Clear a field to go back to the original.

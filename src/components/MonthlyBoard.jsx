@@ -428,8 +428,8 @@ export default function MonthlyBoard({ transactions, priorTransactions, year, pr
               d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
           </svg>
           <span>
-            Excludes {current.transferCount} credit-card payment{current.transferCount !== 1 ? 's' : ''}
-            {' '}({fmtCents(current.transferTotal)}) — the purchases are already itemised on the card statement.
+            Excludes {current.transferCount} credit-card payment{current.transferCount !== 1 ? 's' : ''} and own transfers
+            {' '}({fmtCents(current.transferTotal)}) — card purchases are already itemised on the statement, and moving money between your own accounts isn't spending.
           </span>
         </div>
       )}

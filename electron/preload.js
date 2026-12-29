@@ -40,8 +40,50 @@ contextBridge.exposeInMainWorld('electronAPI', {
   /** Persists which transaction sources are enabled for a year. */
   saveEnabledSources: (year, enabledSources) => ipcRenderer.invoke('data:saveEnabledSources', { year, enabledSources }),
 
+  /** Persists which sources are switched OFF for a year (the rest are counted). */
+  saveDisabledSources: (year, disabledSources) => ipcRenderer.invoke('data:saveDisabledSources', { year, disabledSources }),
+
   /** Persists transaction-only overrides for a year to disk. */
   saveTransactionOverrides: (year, transactionOverrides) => ipcRenderer.invoke('data:saveTransactionOverrides', { year, transactionOverrides }),
+
+  // ── Moneytor API (Israeli accounts) ─────────────────────────────────────
+  // The token goes in once and stays in the main process; it is never read back.
+  /** { hasToken, expiresAt, encrypted, years: { [year]: { syncedAt, count } } } */
+  moneytorStatus:     ()      => ipcRenderer.invoke('moneytor:status'),
+  moneytorSetToken:   (token) => ipcRenderer.invoke('moneytor:setToken', token),
+  moneytorClearToken: ()      => ipcRenderer.invoke('moneytor:clearToken'),
+  /** Confirms the token works; returns { bankAccounts: [{name}], totalAssets }. */
+  moneytorTest:       ()      => ipcRenderer.invoke('moneytor:test'),
+  /** Pulls a calendar year; returns { fetched, years: [{year, total, added}], accounts }. */
+  moneytorSyncYear:   (year)  => ipcRenderer.invoke('moneytor:syncYear', year),
+
+  // ── Teller API (US accounts) ────────────────────────────────────────────
+  // App ID, certificate and bank tokens stay in the main process, encrypted.
+  /** { hasAppId, hasCertificate, enrollments: [{id, institution}], years } */
+  tellerStatus:           ()      => ipcRenderer.invoke('teller:status'),
+  tellerSetAppId:         (appId) => ipcRenderer.invoke('teller:setAppId', appId),
+  /** File picker for certificate.pem + private_key.pem; null when cancelled. */
+  tellerPickCertificates: ()      => ipcRenderer.invoke('teller:pickCertificates'),
+  /** Opens Teller's bank sign-in window; pass an enrollment id to repair one. */
+  tellerConnect:          (enrollmentId) => ipcRenderer.invoke('teller:connect', enrollmentId),
+  tellerRemoveEnrollment: (id)    => ipcRenderer.invoke('teller:removeEnrollment', id),
+  tellerForget:           ()      => ipcRenderer.invoke('teller:forget'),
+  tellerInstitutions:     ()      => ipcRenderer.invoke('teller:institutions'),
+  /** Pulls a calendar year; returns { fetched, added, total, accounts, problems }. */
+  tellerSyncYear:         (year)  => ipcRenderer.invoke('teller:syncYear', year),
+
+  // ── SimpleFIN Bridge (US accounts) ──────────────────────────────────────
+  // The setup token is exchanged once for an access URL kept in the main process.
+  /** { connected, encrypted, years: { [year]: { syncedAt, count } } } */
+  simplefinStatus:   ()      => ipcRenderer.invoke('simplefin:status'),
+  simplefinClaim:    (token) => ipcRenderer.invoke('simplefin:claim', token),
+  /** { accounts: [{ name, institution, balance }], messages } — one request */
+  simplefinTest:     ()      => ipcRenderer.invoke('simplefin:test'),
+  simplefinForget:   ()      => ipcRenderer.invoke('simplefin:forget'),
+  simplefinOpenSite: ()      => ipcRenderer.invoke('simplefin:openSite'),
+  /** Pulls a calendar year; returns { fetched, added, total, earliest, accounts, messages } */
+  /** options.recentOnly re-reads only the time since the last sync. */
+  simplefinSyncYear: (year, options) => ipcRenderer.invoke('simplefin:syncYear', year, options),
 
   // ── Generic file dialogs (used by mapping editor CSV export) ───────────
   openFile: () => ipcRenderer.invoke('dialog:openFile'),

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Connect your bank — Teller</title>
+  <!-- Teller's own sign-in widget. The bank username and password are typed
+       into Teller's page; this window only ever receives the access token. -->
+  <script src="https://cdn.teller.io/connect/connect.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f9fafb; color: #374151;
+           display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+    .box { text-align: center; max-width: 360px; }
+    button { margin-top: 12px; padding: 8px 16px; border-radius: 8px; border: 0;
+             background: #4f46e5; color: white; font-size: 14px; cursor: pointer; }
+    .err { color: #dc2626; font-size: 13px; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <p id="msg">Opening Teller…</p>
+    <button id="again" style="display:none">Open the bank sign-in again</button>
+  </div>
+  <script>
+    const msg = document.getElementById('msg');
+    const again = document.getElementById('again');
+
+    async function start() {
+      if (!window.TellerConnect) {
+        msg.className = 'err';
+        msg.textContent = 'Could not load Teller Connect. Check the internet connection and try again.';
+        return;
+      }
+      const opts = await window.tellerBridge.settings();
+      const tc = window.TellerConnect.setup({
+        applicationId: opts.applicationId,
+        environment:   opts.environment,
+        products:      ['transactions', 'balance'],
+        // Repair mode: renew a disconnected login instead of adding a new one
+        ...(opts.enrollmentId ? { enrollmentId: opts.enrollmentId } : {}),
+        onSuccess: (enrollment) => {
+          msg.textContent = 'Connected. You can close this window.';
+          window.tellerBridge.success(enrollment);
+        },
+        onExit: () => {
+          msg.textContent = 'Sign-in closed without connecting.';
+          again.style.display = 'inline-block';
+          window.tellerBridge.exit();
+        },
+        onFailure: (f) => {
+          msg.className = 'err';
+          msg.textContent = 'Teller reported a problem: ' + (f && f.message ? f.message : 'unknown error');
+          again.style.display = 'inline-block';
+        },
+      });
+      again.onclick = () => { again.style.display = 'none'; msg.className = ''; msg.textContent = 'Opening Teller…'; tc.open(); };
+      tc.open();
+    }
+    start().catch((e) => { msg.className = 'err'; msg.textContent = String(e && e.message || e); });
+  </script>
+</body>
+</html>

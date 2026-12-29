@@ -1,5 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { parseMappingCSV, exportMappingCSV, uniqueVendors, uniqueCategories } from '../utils/vendorMapping.js';
+import { parseMappingCSV, exportMappingCSV, uniqueVendors, uniqueCategories, isKeywordRule } from '../utils/vendorMapping.js';
+import { OWN_TRANSFER } from '../utils/categories.js';
+import NeedsRulePanel from './NeedsRulePanel.jsx';
+
+/** Rules are unique per (kind, text): an exact "AMAZON" and a keyword "amazon" can coexist. */
+const ruleKey = (m) => `${isKeywordRule(m) ? 'kw' : 'ex'}:${String(m.vendor).trim().toLowerCase()}`;
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SMALL SHARED HELPERS
@@ -227,7 +232,9 @@ function MultiVendorPicker({ allVendors, vendorCategoryMap = new Map(), vendorDi
    GROUP FORM  (used for both "Add new group" and "Edit existing group")
 ═══════════════════════════════════════════════════════════════════════════ */
 
-const EMPTY_GROUP = { groupName: '', vendors: [], categoryOverride: '' };
+const EMPTY_GROUP = { groupName: '', vendors: [], keywords: '', categoryOverride: '' };
+
+const splitKeywords = (text) => [...new Set(String(text || '').split(',').map((k) => k.trim()).filter(Boolean))];
 
 function GroupForm({ initial, allVendors, vendorCategoryMap, vendorDisplayMap, allCategories, onSave, onCancel }) {
   const [form, setForm] = useState(initial ?? EMPTY_GROUP);
@@ -238,7 +245,8 @@ function GroupForm({ initial, allVendors, vendorCategoryMap, vendorDisplayMap, a
   }, []);
 
   const set = (key, val) => setForm((f) => ({ ...f, [key]: val }));
-  const valid = form.vendors.length > 0;
+  const keywordList = splitKeywords(form.keywords);
+  const valid = form.vendors.length > 0 || keywordList.length > 0;
 
   const catListId = 'cat-datalist-groupform';
 
@@ -300,8 +308,26 @@ function GroupForm({ initial, allVendors, vendorCategoryMap, vendorDisplayMap, a
           selected={form.vendors}
           onChange={(v) => set('vendors', v)}
         />
+      </div>
+
+      {/* Keyword rules */}
+      <div>
+        <label className="block text-xs font-semibold text-gray-600 mb-1">
+          …or any vendor containing <span className="text-gray-400 font-normal">(keywords, comma-separated)</span>
+        </label>
+        <input
+          type="text"
+          value={form.keywords}
+          onChange={(e) => set('keywords', e.target.value)}
+          placeholder="e.g. SUPER PHARM, עבור מתנה"
+          dir="auto"
+          className="w-full px-3 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+        />
+        <p className="text-[10px] text-gray-400 mt-0.5">
+          Matches every year and every source, including names you haven't seen yet. Exact names above win over keywords.
+        </p>
         {!valid && (
-          <p className="text-[10px] text-red-400 mt-1">Select at least one vendor.</p>
+          <p className="text-[10px] text-red-400 mt-1">Select a vendor or type a keyword.</p>
         )}
       </div>
 
@@ -332,8 +358,9 @@ function GroupForm({ initial, allVendors, vendorCategoryMap, vendorDisplayMap, a
 
 function GroupRow({ group, onEdit, onDelete }) {
   const MAX_VISIBLE = 4;
-  const visible  = group.vendors.slice(0, MAX_VISIBLE);
-  const overflow = group.vendors.length - MAX_VISIBLE;
+  const kws      = group.keywords ?? [];
+  const visible  = group.vendors.slice(0, Math.max(0, MAX_VISIBLE - kws.length));
+  const overflow = group.vendors.length - visible.length;
 
   return (
     <div className="flex items-start gap-4 px-4 py-3 hover:bg-gray-50 rounded-lg transition-colors group">
@@ -348,6 +375,15 @@ function GroupRow({ group, onEdit, onDelete }) {
 
       {/* Vendor chips */}
       <div className="flex-1 flex flex-wrap gap-1.5 min-w-0">
+        {kws.map((k) => (
+          <span
+            key={`kw-${k}`}
+            title={`Any vendor containing “${k}”`}
+            className="inline-block bg-amber-100 text-amber-800 text-xs px-2 py-0.5 rounded-full max-w-[200px] truncate"
+          >
+            contains: {k}
+          </span>
+        ))}
         {visible.map((v) => (
           <span
             key={v}
@@ -392,6 +428,7 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
   const [saveError,   setSaveError]   = useState(null);
   const [saveOk,      setSaveOk]      = useState(false);
   const [groupSearch, setGroupSearch] = useState('');
+  const [view,        setView]        = useState('rules');   // 'rules' | 'needs'
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
@@ -400,7 +437,11 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
   }, [onClose]);
 
   const allVendors    = useMemo(() => uniqueVendors(rawTransactions), [rawTransactions]);
-  const allCategories = useMemo(() => uniqueCategories(rawTransactions, mappings), [rawTransactions, mappings]);
+  const allCategories = useMemo(() => {
+    const list = uniqueCategories(rawTransactions, mappings);
+    const seen = new Set(list.map((c) => String(c).toLowerCase()));
+    return seen.has(OWN_TRANSFER.toLowerCase()) ? list : [...list, OWN_TRANSFER].sort((a, b) => a.localeCompare(b));
+  }, [rawTransactions, mappings]);
 
   // Map: lowercase vendor name → current category (from transaction data + mapping overrides)
   const vendorCategoryMap = useMemo(() => {
@@ -437,10 +478,11 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
         map.set(key, {
           groupName: m.mappedVendor?.trim() || '',
           vendors: [],
+          keywords: [],
           categoryOverride: m.categoryOverride,
         });
       }
-      map.get(key).vendors.push(m.vendor);
+      map.get(key)[isKeywordRule(m) ? 'keywords' : 'vendors'].push(m.vendor);
     }
     return Array.from(map.values());
   }, [mappings]);
@@ -458,22 +500,42 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
     return withIdx.filter((g) =>
       (g.groupName || '').toLowerCase().includes(q) ||
       g.vendors.some((v) => v.toLowerCase().includes(q)) ||
+      g.keywords.some((v) => v.toLowerCase().includes(q)) ||
       (g.categoryOverride || '').toLowerCase().includes(q)
     );
   }, [groups, groupSearch]);
 
   /* ── Convert a GroupForm result back to flat mapping rows ── */
-  const groupToMappings = ({ groupName, vendors, categoryOverride }) =>
-    vendors.map((vendor) => ({
+  // A category typed with different capitals ("house") joins the existing one ("House").
+  const canonicalCategory = (c) => {
+    const t = String(c || '').trim();
+    return allCategories.find((x) => x.toLowerCase() === t.toLowerCase()) || t;
+  };
+
+  const groupToMappings = ({ groupName, vendors, keywords, categoryOverride }) => [
+    ...vendors.map((vendor) => ({
       vendor,
       mappedVendor:     groupName.trim(),
-      categoryOverride: categoryOverride.trim(),
-    }));
+      categoryOverride: canonicalCategory(categoryOverride),
+    })),
+    ...splitKeywords(keywords).map((vendor) => ({
+      vendor,
+      mappedVendor:     groupName.trim(),
+      categoryOverride: canonicalCategory(categoryOverride),
+      match:            'contains',
+    })),
+  ];
+
+  const groupRuleKeys = (group) => new Set([
+    ...group.vendors.map((v) => ruleKey({ vendor: v })),
+    ...group.keywords.map((v) => ruleKey({ vendor: v, match: 'contains' })),
+  ]);
 
   /* ── Build initial form state from a group (for editing) ── */
   const groupToForm = (group) => ({
     groupName:        group.groupName,
     vendors:          [...group.vendors],
+    keywords:         group.keywords.join(', '),
     categoryOverride: group.categoryOverride,
   });
 
@@ -485,18 +547,19 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
       let next;
       if (editingGroupIdx === null) {
         // Adding new — just append, dedup by vendor key
-        const existingKeys = new Set(mappings.map((m) => m.vendor.toLowerCase()));
-        const toAdd = newEntries.filter((e) => !existingKeys.has(e.vendor.toLowerCase()));
+        const existingKeys = new Set(mappings.map(ruleKey));
+        const toAdd = newEntries.filter((e) => !existingKeys.has(ruleKey(e)));
         // Also update existing vendors if they happen to already be in mappings
         const updated = mappings.map((m) => {
-          const match = newEntries.find((e) => e.vendor.toLowerCase() === m.vendor.toLowerCase());
+          const match = newEntries.find((e) => ruleKey(e) === ruleKey(m));
           return match ?? m;
         });
         next = [...updated, ...toAdd];
       } else {
         // Editing — remove all vendors that belonged to the old group, then add the new entries
-        const oldVendorKeys = new Set(groups[editingGroupIdx].vendors.map((v) => v.toLowerCase()));
-        const kept   = mappings.filter((m) => !oldVendorKeys.has(m.vendor.toLowerCase()));
+        const oldKeys = groupRuleKeys(groups[editingGroupIdx]);
+        const newKeys = new Set(newEntries.map(ruleKey));
+        const kept   = mappings.filter((m) => !oldKeys.has(ruleKey(m)) && !newKeys.has(ruleKey(m)));
         next = [...kept, ...newEntries];
       }
 
@@ -508,8 +571,8 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
 
   /* ── Delete entire group ── */
   const handleDeleteGroup = (groupIdx) => {
-    const keys = new Set(groups[groupIdx].vendors.map((v) => v.toLowerCase()));
-    onMappingsChange(mappings.filter((m) => !keys.has(m.vendor.toLowerCase())));
+    const keys = groupRuleKeys(groups[groupIdx]);
+    onMappingsChange(mappings.filter((m) => !keys.has(ruleKey(m))));
     if (mode === groupIdx) setMode('idle');
   };
 
@@ -520,8 +583,8 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
       const result = await window.electronAPI.openFile();
       if (!result) return;
       const loaded = parseMappingCSV(result.content);
-      const existingMap = new Map(mappings.map((m) => [m.vendor.toLowerCase(), m]));
-      for (const m of loaded) existingMap.set(m.vendor.toLowerCase(), m);
+      const existingMap = new Map(mappings.map((m) => [ruleKey(m), m]));
+      for (const m of loaded) existingMap.set(ruleKey(m), m);
       onMappingsChange(Array.from(existingMap.values()));
     } catch (err) {
       setSaveError(`Load failed: ${err.message}`);
@@ -595,8 +658,37 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
           </div>
         )}
 
+        {/* ── View switch ── */}
+        <div className="flex gap-1 px-6 pt-3 flex-shrink-0">
+          {[['rules', 'Rules'], ['needs', 'Needs a rule']].map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setView(id)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                view === id ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="self-center text-[11px] text-gray-400 ml-2">
+            Rules are shared: every rule applies to every year and every source.
+          </span>
+        </div>
+
+        {view === 'needs' && (
+          <div className="flex-1 overflow-y-auto p-6">
+            <NeedsRulePanel
+              mappings={mappings}
+              onMappingsChange={onMappingsChange}
+              allCategories={allCategories}
+              canonicalCategory={canonicalCategory}
+            />
+          </div>
+        )}
+
         {/* ── Body ── */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div className={`flex-1 overflow-y-auto p-6 space-y-4 ${view === 'rules' ? '' : 'hidden'}`}>
 
           {/* Add form */}
           {mode === 'adding' && (
@@ -709,6 +801,10 @@ export default function VendorMappingEditor({ mappings, onMappingsChange, rawTra
             </p>
             <p>
               <strong className="text-gray-700">Category Override</strong> — applied to every vendor in the group. Type a new name to create a new category.
+              {' '}<strong className="text-gray-700">{OWN_TRANSFER}</strong> is left out of spending and income, for money moving between your own accounts.
+            </p>
+            <p>
+              <strong className="text-gray-700">Keywords</strong> (amber chips) match any vendor containing the text, in every year — use them for names that vary, like monthly transfer notes.
             </p>
             <p>
               <strong className="text-gray-700">Save CSV</strong> writes <code>vendor-mapping-override.csv</code> so you can reload the rules next session.

@@ -386,9 +386,9 @@ export default function CategorySummary({ transactions, mappings = [], onMapping
         {transfers.count > 0 && (
           <span
             className="text-[11px] text-gray-400 mr-3"
-            title="Paying a card bill is not spending — the card statement already itemises the purchases"
+            title="Paying a card bill or moving money between your own accounts is not spending"
           >
-            Excludes {transfers.count} card payment{transfers.count !== 1 ? 's' : ''} ({fmt(transfers.total)})
+            Excludes {transfers.count} card payments &amp; own transfers ({fmt(transfers.total)})
           </span>
         )}
         <button
