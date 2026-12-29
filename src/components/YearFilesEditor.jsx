@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { parseMappingCSV } from '../utils/vendorMapping.js';
+import { confirmDialog } from './confirmDialog.jsx';
 import { IMPORTED_SOURCES, SOURCE_TYPES, API_REPLACES } from '../utils/sources.js';
 
 /**
@@ -213,7 +214,7 @@ function TellerPanel({ year, onSynced }) {
   });
 
   const remove = (e) => run('remove', async () => {
-    if (!window.confirm(`Disconnect ${e.institution}? Synced data is kept.`)) return;
+    if (!(await confirmDialog(`Disconnect ${e.institution}? Synced data is kept.`, 'Disconnect'))) return;
     setStatus(await window.electronAPI.tellerRemoveEnrollment(e.id));
   });
 
@@ -385,7 +386,7 @@ function SimpleFINPanel({ year, onSynced }) {
   });
 
   const forget = () => run('forget', async () => {
-    if (!window.confirm('Disconnect this app from SimpleFIN? Synced data is kept.')) return;
+    if (!(await confirmDialog('Disconnect this app from SimpleFIN? Synced data is kept.', 'Disconnect'))) return;
     setStatus(await window.electronAPI.simplefinForget());
     setMessage('Disconnected. Also disable the app under "Apps" on the SimpleFIN site.');
   });

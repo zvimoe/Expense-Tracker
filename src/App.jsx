@@ -12,6 +12,7 @@ import TransactionOverrideEditor from './components/TransactionOverrideEditor.js
 import { parseYearFiles } from './utils/loadYear.js';
 import { IMPORTED_SOURCES } from './utils/sources.js';
 import { yearOf } from './utils/dates.js';
+import { confirmDialog } from './components/confirmDialog.jsx';
 import { applyMappings, applyTransactionOverrides } from './utils/vendorMapping.js';
 
 const TABS = [
@@ -191,7 +192,7 @@ export default function App() {
     await handleSynced(selectedYear);
   };
   const handleRemoveCash = async (transaction) => {
-    if (!window.confirm(`Delete the cash entry "${transaction.vendor}"?`)) return;
+    if (!(await confirmDialog(`Delete the cash entry "${transaction.vendor}"?`, 'Delete'))) return;
     try {
       await window.electronAPI.removeCash(yearOf(transaction.date), transaction.cashId);
       await handleSynced(selectedYear);
