@@ -147,3 +147,9 @@ requests a day. Use **Edit Files** → **SimpleFIN (US)** → **Re-sync** to rea
 
 In **All Transactions**, click a name to rename it (Enter saves, Escape cancels), or click the pencil to change its name
 and category. Only that transaction changes. Clear a field to go back to the original.
+
+## Charity tab
+
+**Charity** covers one Jewish year, Rosh Hashana to Rosh Hashana, joining the two calendar years it spans. It shows 10% of
+everything categorised **Income**, what was given (category **Donations**), and what is left. Pledges for the year are
+typed in there and stored in `data/charity-pledges.json`.

@@ -43,6 +43,11 @@ export function isTransfer(transaction) {
   return TRANSFER_CATEGORIES.includes(normalize(transaction));
 }
 
+/** Charity given. Still spending, but also totalled in the Charity tab. */
+export function isDonation(transaction) {
+  return ['donations', 'charity'].includes(normalize(transaction));
+}
+
 /** True for rows that represent actual spending. */
 export function isExpense(transaction) {
   return !isIncome(transaction) && !isTransfer(transaction);

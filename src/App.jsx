@@ -3,6 +3,7 @@ import YearSelector from './components/YearSelector.jsx';
 import VendorTable from './components/VendorTable.jsx';
 import CategorySummary from './components/CategorySummary.jsx';
 import MonthlyBoard from './components/MonthlyBoard.jsx';
+import CharityTab from './components/CharityTab.jsx';
 import TransactionTable from './components/TransactionTable.jsx';
 import VendorMappingEditor from './components/VendorMappingEditor.jsx';
 import SyncButton from './components/SyncButton.jsx';
@@ -15,16 +16,18 @@ import { applyMappings, applyTransactionOverrides } from './utils/vendorMapping.
 const TABS = [
   { id: 0, label: 'Overview' },
   { id: 1, label: 'Monthly' },
+  { id: 4, label: 'Charity' },
   { id: 2, label: 'Vendors' },
   { id: 3, label: 'All Transactions' },
 ];
 
 const TAB_TRANSACTIONS = 3;
+const TAB_CHARITY = 4;
 
 /**
  * Load one year from disk and return it fully resolved: parsed, merged, with
  * that year's own mapping rules and transaction overrides applied. Used for
- * the comparison year, which is read-only and so needs no state of its own.
+ * years other than the open one, which are read-only and so need no state.
  */
 async function loadResolvedYear(year) {
   const { sourceFiles, mappings, transactionOverrides, enabledSources, cardCategories } = await window.electronAPI.loadYear(year);
@@ -339,6 +342,9 @@ export default function App() {
             priorYear={String(Number(selectedYear) - 1)}
             onDrilldown={handleDrilldown}
           />
+        )}
+        {activeTab === TAB_CHARITY && (
+          <CharityTab year={selectedYear} transactions={transactions} loadYear={loadResolvedYear} />
         )}
         {activeTab === 2 && (
           <VendorTable

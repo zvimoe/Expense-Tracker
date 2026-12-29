@@ -7,6 +7,7 @@ const { fileToCSV, readCSVSmart, splitCSVByYear, serializeCSVRows, parseCSVRows 
 const moneytor = require('./moneytor.js');
 const teller   = require('./teller.js');
 const simplefin = require('./simplefin.js');
+const charity  = require('./charity.js');
 
 const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL;
 
@@ -536,6 +537,15 @@ ipcMain.handle('data:saveTransactionOverrides', (_, { year, transactionOverrides
   const d = yearDir(year);
   ensureDir(d);
   fs.writeFileSync(path.join(d, 'transaction-overrides.json'), JSON.stringify(transactionOverrides, null, 2), 'utf-8');
+  return true;
+});
+
+// ── Charity pledges ───────────────────────────────────────────────────────
+
+ipcMain.handle('charity:loadPledges', () => charity.readPledges(DATA_DIR()));
+
+ipcMain.handle('charity:savePledges', (_, pledges) => {
+  charity.writePledges(DATA_DIR(), pledges);
   return true;
 });
 
